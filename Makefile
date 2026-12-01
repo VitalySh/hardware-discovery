@@ -9,7 +9,7 @@ PLATFORMS := \
 	windows/amd64 \
 	windows/arm64
 
-.PHONY: all test vet build build-all clean
+.PHONY: all test vet build build-all iso iso-arm64 iso-all clean
 
 all: vet test build
 
@@ -36,6 +36,24 @@ build-all:
 		echo "build $$out"; \
 		CGO_ENABLED=0 GOOS=$$os GOARCH=$$arch go build -trimpath -ldflags="-s -w" -o "$$out" . || exit 1; \
 	done
+
+iso:
+	@mkdir -p $(DIST)
+	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o $(DIST)/$(BINARY)-linux-amd64 .
+	docker build --platform=linux/amd64 \
+		--build-arg BINARY=$(DIST)/$(BINARY)-linux-amd64 \
+		--build-arg ISO_NAME=$(BINARY)-linux-amd64.iso \
+		--output type=local,dest=$(DIST) -f iso/Dockerfile .
+
+iso-arm64:
+	@mkdir -p $(DIST)
+	CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags="-s -w" -o $(DIST)/$(BINARY)-linux-arm64 .
+	docker build --platform=linux/arm64 \
+		--build-arg BINARY=$(DIST)/$(BINARY)-linux-arm64 \
+		--build-arg ISO_NAME=$(BINARY)-linux-arm64.iso \
+		--output type=local,dest=$(DIST) -f iso/Dockerfile .
+
+iso-all: iso iso-arm64
 
 clean:
 	rm -rf $(DIST) $(BINARY) $(BINARY).exe

@@ -1,0 +1,143 @@
+#!/bin/sh
+# Minimal RAM-only /init for hardware-discovery live ISO.
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+mount -t devtmpfs devtmpfs /dev
+mkdir -p /dev/pts /run /tmp
+mount -t devpts devpts /dev/pts
+mount -t tmpfs tmpfs /run
+mount -t tmpfs tmpfs /tmp
+
+# Mount efivarfs if booted in UEFI mode so SecureBoot/SetupMode/BootOrder are readable.
+if [ -d /sys/firmware/efi/efivars ]; then
+    mount -t efivarfs efivarfs /sys/firmware/efi/efivars 2>/dev/null || true
+fi
+
+# Silence noisy kernel printk on console while keeping dmesg/kmsg intact.
+echo 3 > /proc/sys/kernel/printk 2>/dev/null || true
+
+# Set a fallback hostname.
+hostname hw-discovery 2>/dev/null || true
+
+# Load core hardware, storage, network, packet (DHCP), TPM, and IPMI modules.
+for mod in \
+    af_packet nvme ahci sd_mod sr_mod scsi_mod virtio_pci virtio_blk virtio_scsi virtio_net \
+    e1000 e1000e igb ixgbe i40e ice r8169 tg3 bnxt_en mlx5_core vmxnet3 \
+    ipmi_msghandler ipmi_si ipmi_devintf ipmi_ssif \
+    tpm_tis tpm_crb \
+    xhci_pci ehci_pci usb_storage; do
+    modprobe -q "$mod" 2>/dev/null || true
+done
+
+# Coldplug remaining PCI/USB/ACPI devices via modalias.
+if [ -d /sys/bus ]; then
+    find /sys/devices -name modalias -type f 2>/dev/null | xargs -r cat 2>/dev/null | sort -u | while read -r alias; do
+        [ -n "$alias" ] && modprobe -q "$alias" 2>/dev/null || true
+    done
+fi
+
+mdev -s 2>/dev/null || true
+
+CMDLINE="$(cat /proc/cmdline 2>/dev/null || true)"
+
+# Bring up loopback and physical network interfaces.
+ip link set lo up 2>/dev/null || ifconfig lo 127.0.0.1 up 2>/dev/null || true
+
+# If PXE passed BOOTIF=<hwtype-mac>, prefer that interface for DHCP first to avoid rogue DHCP on secondary NICs.
+BOOT_IFACE=""
+for arg in $CMDLINE; do
+    case "$arg" in
+        BOOTIF=*)
+            boot_mac="$(echo "${arg#BOOTIF=}" | tr 'A-F' 'a-f' | cut -d- -f2-7 | tr '-' ':')"
+            for iface_path in /sys/class/net/*; do
+                iface="$(basename "$iface_path")"
+                [ "$iface" = "lo" ] && continue
+                if [ "$(tr 'A-F' 'a-f' < "${iface_path}/address" 2>/dev/null)" = "$boot_mac" ]; then
+                    BOOT_IFACE="$iface"
+                    break
+                fi
+            done
+            ;;
+    esac
+done
+
+for iface_path in /sys/class/net/*; do
+    iface="$(basename "$iface_path")"
+    [ "$iface" = "lo" ] && continue
+    ip link set "$iface" up 2>/dev/null || ifconfig "$iface" up 2>/dev/null || true
+done
+
+sleep 2
+
+DHCP_OK=0
+if [ -n "$BOOT_IFACE" ]; then
+    if udhcpc -i "$BOOT_IFACE" -n -q -t 5 -T 2 -s /etc/udhcpc/default.script 2>/dev/null; then
+        DHCP_OK=1
+    fi
+fi
+
+if [ "$DHCP_OK" -eq 0 ]; then
+    for iface_path in /sys/class/net/*; do
+        iface="$(basename "$iface_path")"
+        [ "$iface" = "lo" ] && continue
+        udhcpc -i "$iface" -n -q -t 4 -T 2 -s /etc/udhcpc/default.script 2>/dev/null &
+    done
+    wait
+fi
+
+echo ""
+echo "============================================================"
+echo "  hardware-discovery live ISO"
+echo "============================================================"
+ip -4 addr show scope global 2>/dev/null | awk '/inet /{print "  IPv4:", $2, "on", $NF}' || true
+
+# Default to serve mode on :8080 if no explicit discovery mode/endpoint was provided.
+case " $CMDLINE " in
+    *" discovery.mode="*|*" discovery.url="*|*" discovery.listen="*|*" discovery.output="*)
+        ;;
+    *)
+        export DISCOVERY_MODE=serve
+        export DISCOVERY_LISTEN=:8080
+        case " $CMDLINE " in
+            *" discovery.token="*|*" discovery.no_auth=1 "*)
+                ;;
+            *)
+                DISCOVERY_TOKEN="$(tr -dc 'a-f0-9' < /dev/urandom | head -c 32)"
+                export DISCOVERY_TOKEN
+                echo "  Serve mode Bearer token (one-time): ${DISCOVERY_TOKEN}"
+                echo "  Example: curl -H \"Authorization: Bearer ${DISCOVERY_TOKEN}\" http://<ip>:8080/manifest.json"
+                ;;
+        esac
+        ;;
+esac
+
+echo "  Starting /usr/bin/hardware-discovery ..."
+echo "============================================================"
+/usr/bin/hardware-discovery
+RC=$?
+echo "hardware-discovery exited with code $RC"
+
+case " $CMDLINE " in
+    *" discovery.shell=1 "*)
+        echo "Dropping to interactive rescue shell (discovery.shell=1)..."
+        exec /bin/sh
+        ;;
+    *" discovery.poweroff=1 "*)
+        echo "Powering off (discovery.poweroff=1)..."
+        sync
+        poweroff -f
+        ;;
+    *" discovery.reboot=1 "*)
+        echo "Rebooting (discovery.reboot=1)..."
+        sync
+        reboot -f
+        ;;
+esac
+
+# Do not drop to an unauthenticated root shell and never exit PID 1 (avoids kernel panic).
+echo "Discovery finished. System idling (pass discovery.shell=1 for rescue shell, or discovery.poweroff=1)."
+while true; do
+    sleep 3600
+done

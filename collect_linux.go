@@ -93,7 +93,7 @@ func archivePlatformBundle(tw *tar.Writer, addBytes func(string, []byte) error, 
 	}
 
 	procFiles := []string{
-		"/proc/cpuinfo", "/proc/meminfo", "/proc/version", "/proc/cmdline",
+		"/proc/cpuinfo", "/proc/meminfo", "/proc/version",
 		"/proc/partitions", "/proc/mdstat", "/proc/mounts", "/proc/iomem",
 		"/proc/ioports", "/proc/interrupts", "/proc/modules",
 		"/proc/net/dev", "/proc/net/route", "/proc/net/arp",
@@ -102,10 +102,13 @@ func archivePlatformBundle(tw *tar.Writer, addBytes func(string, []byte) error, 
 		dst := "raw/proc/" + strings.TrimPrefix(p, "/proc/")
 		warnErr(dst, archiveSingleFile(tw, p, dst, 4<<20))
 	}
+	if cmdline, err := os.ReadFile("/proc/cmdline"); err == nil && len(cmdline) > 0 {
+		warnErr("raw/proc/cmdline", addBytes("raw/proc/cmdline", redactSecrets(cmdline)))
+	}
 	archiveDir(tw, "/proc/net/bonding", "raw/proc/net/bonding", 512<<10, manifest)
 
 	if kmsg, err := readKmsg(4 << 20); err == nil {
-		warnErr("raw/kmsg.txt", addBytes("raw/kmsg.txt", kmsg))
+		warnErr("raw/kmsg.txt", addBytes("raw/kmsg.txt", redactSecrets(kmsg)))
 	} else {
 		manifest.Warnings = append(manifest.Warnings, "kmsg: "+err.Error())
 	}

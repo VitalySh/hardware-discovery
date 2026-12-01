@@ -1,0 +1,33 @@
+#!/bin/sh
+# Minimal BusyBox udhcpc hook script.
+[ -z "$1" ] && exit 1
+
+case "$1" in
+    deconfig)
+        ip addr flush dev "$interface" 2>/dev/null || true
+        ;;
+    bound|renew)
+        ip addr flush dev "$interface" 2>/dev/null || true
+        if [ -n "$mask" ]; then
+            ip addr add "${ip}/${mask}" dev "$interface" 2>/dev/null || \
+                ifconfig "$interface" "$ip" netmask "${subnet:-255.255.255.0}" up 2>/dev/null || true
+        else
+            ifconfig "$interface" "$ip" netmask "${subnet:-255.255.255.0}" up 2>/dev/null || \
+                ip addr add "${ip}/24" dev "$interface" 2>/dev/null || true
+        fi
+        if [ -n "$router" ]; then
+            for gw in $router; do
+                ip route replace default via "$gw" dev "$interface" 2>/dev/null || \
+                    route add default gw "$gw" dev "$interface" 2>/dev/null || true
+                break
+            done
+        fi
+        if [ -n "$dns" ]; then
+            : > /etc/resolv.conf
+            for ns in $dns; do
+                echo "nameserver $ns" >> /etc/resolv.conf
+            done
+        fi
+        ;;
+esac
+exit 0

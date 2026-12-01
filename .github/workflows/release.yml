@@ -39,6 +39,10 @@ jobs:
     name: Build & Publish Release
     needs: test
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
     steps:
       - name: Checkout
         uses: actions/checkout@v6
@@ -47,6 +51,9 @@ jobs:
         uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
+
+      - name: Setup QEMU for multi-arch ISO builds
+        uses: docker/setup-qemu-action@v4
 
       - name: Vet & cross-compile all targets
         run: |
@@ -75,9 +82,33 @@ jobs:
               -o "$out" .
           done
 
+          echo "Building hybrid BIOS+UEFI discovery ISO (linux/amd64)..."
+          docker build \
+            --platform=linux/amd64 \
+            --build-arg BINARY=dist/hardware-discovery-linux-amd64 \
+            --build-arg ISO_NAME=hardware-discovery-linux-amd64.iso \
+            --output type=local,dest=dist \
+            -f iso/Dockerfile .
+
+          echo "Building UEFI discovery ISO (linux/arm64)..."
+          docker build \
+            --platform=linux/arm64 \
+            --build-arg BINARY=dist/hardware-discovery-linux-arm64 \
+            --build-arg ISO_NAME=hardware-discovery-linux-arm64.iso \
+            --output type=local,dest=dist \
+            -f iso/Dockerfile .
+
           cp schema/manifest.schema.json dist/manifest.schema.json
           (cd dist && sha256sum hardware-discovery-* manifest.schema.json > checksums.txt)
           cat dist/checksums.txt
+
+      - name: Attest Build Provenance
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: actions/attest-build-provenance@v3
+        with:
+          subject-path: |
+            dist/hardware-discovery-*
+            dist/manifest.schema.json
 
       - name: Publish GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')

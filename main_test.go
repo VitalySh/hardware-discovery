@@ -185,3 +185,19 @@ func TestRegistryUploadDoesNotLeakTokenToExternalOrigin(t *testing.T) {
 		t.Fatalf("leaked Authorization header %q to external UploadURL", externalAuthHeader)
 	}
 }
+
+func TestRedactSecrets(t *testing.T) {
+	cmdline := []byte(`BOOT_IMAGE=/boot/vmlinuz console=ttyS0,115200n8 discovery.url=https://reg.local/api discovery.token="super secret 123" BOOTIF=01-aa-bb-cc-dd-ee-ff quiet`)
+	got := string(redactSecrets(cmdline))
+	want := `BOOT_IMAGE=/boot/vmlinuz console=ttyS0,115200n8 discovery.url=https://reg.local/api discovery.token=REDACTED BOOTIF=01-aa-bb-cc-dd-ee-ff quiet`
+	if got != want {
+		t.Fatalf("redactSecrets(cmdline) =\n%s\nwant:\n%s", got, want)
+	}
+
+	kmsg := []byte("6,0,0,-;Command line: quiet discovery.token=my-bearer-tok password=hunter2\n")
+	gotKmsg := string(redactSecrets(kmsg))
+	wantKmsg := "6,0,0,-;Command line: quiet discovery.token=REDACTED password=REDACTED\n"
+	if gotKmsg != wantKmsg {
+		t.Fatalf("redactSecrets(kmsg) =\n%q\nwant:\n%q", gotKmsg, wantKmsg)
+	}
+}

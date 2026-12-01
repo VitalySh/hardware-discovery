@@ -22,6 +22,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"syscall"
@@ -572,10 +573,7 @@ func withRetry(ctx context.Context, maxAttempts int, fn func() error) error {
 		if attempt == maxAttempts {
 			break
 		}
-		backoff := base << (attempt - 1)
-		if backoff > 30*time.Second {
-			backoff = 30 * time.Second
-		}
+		backoff := min(time.Duration(base<<(attempt-1)), 30*time.Second)
 		jitter := time.Duration(rand.Int64N(int64(backoff / 2)))
 		wait := backoff + jitter
 		slog.Warn("request failed, retrying", "attempt", attempt, "wait", wait.String(), "err", lastErr)
@@ -628,6 +626,17 @@ func sanitizeHostID(m *Manifest) string {
 		return "unknown-host"
 	}
 	return strings.ToLower(b.String())
+}
+
+var secretParamRe = regexp.MustCompile(`(?i)\b(discovery\.token|token|password|secret|apikey)=("[^"]*"|'[^']*'|[^\s,]+)`)
+
+// redactSecrets replaces values of sensitive key=value parameters (e.g. discovery.token=...)
+// with REDACTED before archiving /proc/cmdline or /dev/kmsg into a hardware bundle.
+func redactSecrets(raw []byte) []byte {
+	if len(raw) == 0 {
+		return raw
+	}
+	return secretParamRe.ReplaceAll(raw, []byte("$1=REDACTED"))
 }
 
 func envOrDefault(key, def string) string {

@@ -41,4 +41,39 @@ DISCOVERY_MODE=registry DISCOVERY_URL=https://provisioner.local/api/discover DIS
 make test
 make build
 make build-all
+make iso       # builds dist/hardware-discovery-linux-amd64.iso (hybrid BIOS + UEFI)
+make iso-arm64 # builds dist/hardware-discovery-linux-arm64.iso (UEFI)
+make iso-all   # builds both amd64 and arm64 ISOs
+```
+
+## Live Discovery ISO
+
+`make iso` and `make iso-arm64` build tiny, RAM-only live ISOs (`dist/hardware-discovery-linux-amd64.iso` for hybrid BIOS + UEFI `x86_64`, and `dist/hardware-discovery-linux-arm64.iso` for UEFI `arm64`) embedding `hardware-discovery`, Alpine LTS kernel, hardware/NIC/storage/TPM/IPMI modules, and DHCP networking. Because they run entirely from initramfs, all local disks remain unmounted and ready for discovery or subsequent unattended provisioning.
+
+- **Default behavior**: Obtains DHCP (preferring the PXE `BOOTIF=` interface when present) and starts `hardware-discovery` in `serve` mode on `:8080` with an auto-generated one-time Bearer token printed to the console (exposing `/manifest.json`, `/bundle.tar.gz`, `/bundle.tar.gz.sha256`, and `POST /done`).
+- **Security notes**:
+  - Sensitive parameters (`discovery.token`, `token`, `password`, `secret`, `apikey`) are automatically redacted before archiving `raw/proc/cmdline` and `raw/kmsg.txt`.
+  - After discovery completes, the ISO idles safely without dropping to a root shell unless `discovery.shell=1` is passed.
+  - The ISO uses an unsigned GRUB EFI binary and Alpine kernel; on bare-metal hosts with UEFI Secure Boot enabled, disable Secure Boot or enroll/sign the EFI binary before booting.
+- **Kernel boot parameters** (editable in GRUB or passed via PXE/iPXE):
+  - All `discovery.*` parameters from the table above (`discovery.mode=registry`, `discovery.url=...`, `discovery.token=...`, etc.)
+  - `discovery.no_auth=1` — disable auto-generated Bearer token in default `serve` mode (lab/QEMU convenience only)
+  - `discovery.poweroff=1` — power off cleanly after discovery completes
+  - `discovery.reboot=1` — reboot after discovery completes
+  - `discovery.shell=1` — drop to an interactive rescue shell after discovery
+
+### Quick Test in QEMU
+
+```bash
+# x86_64 (BIOS/UEFI)
+qemu-system-x86_64 -m 512M -cdrom dist/hardware-discovery-linux-amd64.iso \
+  -netdev user,id=net0,hostfwd=tcp::8080-:8080 -device virtio-net-pci,netdev=net0 \
+  -nographic
+
+# arm64 (UEFI, e.g. on macOS with Homebrew qemu)
+qemu-system-aarch64 -M virt -cpu cortex-a57 -m 512M \
+  -bios /opt/homebrew/share/qemu/edk2-aarch64-code.fd \
+  -cdrom dist/hardware-discovery-linux-arm64.iso \
+  -netdev user,id=net0,hostfwd=tcp::8080-:8080 -device virtio-net-pci,netdev=net0 \
+  -nographic
 ```
