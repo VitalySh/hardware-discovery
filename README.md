@@ -62,6 +62,38 @@ make iso-all   # builds both amd64 and arm64 ISOs
   - `discovery.reboot=1` — reboot after discovery completes
   - `discovery.shell=1` — drop to an interactive rescue shell after discovery
 
+### Direct PXE / iPXE Netboot
+
+`make iso` and `make iso-arm64` also export standalone `hardware-discovery-vmlinuz-linux-<arch>` and `hardware-discovery-initramfs-linux-<arch>.cpio.gz` into `dist/` (and GitHub Releases) for direct HTTP/iPXE booting without mounting an ISO:
+
+```ipxe
+#!ipxe
+set base https://provisioner.local/discovery
+kernel ${base}/hardware-discovery-vmlinuz-linux-amd64 \
+  console=tty0 console=ttyS0,115200n8 \
+  BOOTIF=01-${net0/mac:hexhyp} \
+  discovery.mode=registry \
+  discovery.url=https://provisioner.local/api/discover \
+  discovery.token=${discovery_token} \
+  discovery.poweroff=1
+initrd ${base}/hardware-discovery-initramfs-linux-amd64.cpio.gz
+boot
+```
+
+### Optional Custom-Key UEFI Secure Boot Signing
+
+For environments enrolling custom MOK/DB keys, sign the standalone PXE/iPXE kernel with [scripts/sign-efi.sh](scripts/sign-efi.sh) (`sbsign`), or pass BuildKit secrets when building the ISO:
+
+```bash
+# Sign standalone PXE/iPXE kernel
+scripts/sign-efi.sh dist/hardware-discovery-vmlinuz-linux-amd64 db.key db.crt
+
+# Or sign the kernel inside the ISO at build time
+docker build --platform=linux/amd64 \
+  --secret id=sign_key,src=db.key --secret id=sign_cert,src=db.crt \
+  --output type=local,dest=dist -f iso/Dockerfile .
+```
+
 ### Quick Test in QEMU
 
 ```bash

@@ -3,7 +3,10 @@
 package main
 
 import (
+	"errors"
 	"fmt"
+	"runtime"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/unix"
@@ -92,41 +95,62 @@ func probeIPMILANConfig(devPath string) (channel uint8, ipAddr, netmask, gateway
 			},
 		}
 		_, _, errno := unix.Syscall(unix.SYS_IOCTL, uintptr(fd), ipmiCtlSendCommand, uintptr(unsafe.Pointer(&req)))
+		runtime.KeepAlive(&addr)
+		runtime.KeepAlive(&payload)
+		runtime.KeepAlive(&req)
 		if errno != 0 {
 			return nil, errno
 		}
 
-		// Wait up to 2000ms for BMC response via poll(2).
-		pfds := []unix.PollFd{{Fd: int32(fd), Events: unix.POLLIN}}
-		n, err := unix.Poll(pfds, 2000)
-		if err != nil {
-			return nil, err
-		}
-		if n <= 0 || pfds[0].Revents&unix.POLLIN == 0 {
-			return nil, fmt.Errorf("ipmi timeout on channel %d param %d", ch, param)
-		}
+		// Wait up to 2000ms total for the matching MsgID response, retrying EINTR and draining stale replies.
+		deadline := time.Now().Add(2 * time.Second)
+		for tries := 0; tries < 8; tries++ {
+			remMs := int(time.Until(deadline).Milliseconds())
+			if remMs <= 0 {
+				return nil, fmt.Errorf("ipmi timeout on channel %d param %d", ch, param)
+			}
+			pfds := []unix.PollFd{{Fd: int32(fd), Events: unix.POLLIN}}
+			n, err := unix.Poll(pfds, remMs)
+			if err != nil {
+				if errors.Is(err, unix.EINTR) {
+					continue
+				}
+				return nil, err
+			}
+			if n <= 0 || pfds[0].Revents&unix.POLLIN == 0 {
+				return nil, fmt.Errorf("ipmi timeout on channel %d param %d", ch, param)
+			}
 
-		var recvAddr ipmiSystemInterfaceAddr
-		var recvBuf [64]byte
-		recv := ipmiRecv{
-			Addr:    uintptr(unsafe.Pointer(&recvAddr)),
-			AddrLen: uint32(unsafe.Sizeof(recvAddr)),
-			Msg: ipmiMsg{
-				DataLen: uint16(len(recvBuf)),
-				Data:    uintptr(unsafe.Pointer(&recvBuf[0])),
-			},
+			var recvAddr ipmiSystemInterfaceAddr
+			var recvBuf [64]byte
+			recv := ipmiRecv{
+				Addr:    uintptr(unsafe.Pointer(&recvAddr)),
+				AddrLen: uint32(unsafe.Sizeof(recvAddr)),
+				Msg: ipmiMsg{
+					DataLen: uint16(len(recvBuf)),
+					Data:    uintptr(unsafe.Pointer(&recvBuf[0])),
+				},
+			}
+			_, _, errno = unix.Syscall(unix.SYS_IOCTL, uintptr(fd), ipmiCtlReceiveMsgTrunc, uintptr(unsafe.Pointer(&recv)))
+			runtime.KeepAlive(&recvAddr)
+			runtime.KeepAlive(&recvBuf)
+			runtime.KeepAlive(&recv)
+			if errno != 0 {
+				return nil, errno
+			}
+			if recv.MsgID != id {
+				// Stale reply from an earlier timed-out request; keep waiting until deadline.
+				continue
+			}
+			rlen := int(recv.Msg.DataLen)
+			if rlen > len(recvBuf) {
+				rlen = len(recvBuf)
+			}
+			out := make([]byte, rlen)
+			copy(out, recvBuf[:rlen])
+			return out, nil
 		}
-		_, _, errno = unix.Syscall(unix.SYS_IOCTL, uintptr(fd), ipmiCtlReceiveMsgTrunc, uintptr(unsafe.Pointer(&recv)))
-		if errno != 0 {
-			return nil, errno
-		}
-		rlen := int(recv.Msg.DataLen)
-		if rlen > len(recvBuf) {
-			rlen = len(recvBuf)
-		}
-		out := make([]byte, rlen)
-		copy(out, recvBuf[:rlen])
-		return out, nil
+		return nil, fmt.Errorf("ipmi no matching reply on channel %d param %d", ch, param)
 	}
 
 	for ch := uint8(1); ch <= 15; ch++ {

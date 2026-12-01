@@ -6,6 +6,7 @@ import (
 	"archive/tar"
 	"encoding/json"
 	"fmt"
+	"math"
 	"net"
 	"os"
 	"runtime"
@@ -96,11 +97,12 @@ func populatePlatformManifest(m *Manifest) *platformArtifacts {
 	}
 
 	m.MemoryBytes = readWindowsMemoryBytes()
-	m.PCIDevices, m.GPUs = collectWindowsPCIDevices()
+	var pciByInstance map[string]windowsPCILink
+	m.PCIDevices, m.GPUs, pciByInstance = collectWindowsPCIDevices()
 	m.USBDevices = collectWindowsUSBDevices()
 	m.Mounts = collectWindowsMounts()
 	m.BlockDevices = collectWindowsBlockDevices(m.Mounts)
-	m.NICs, m.Network = collectWindowsNetwork()
+	m.NICs, m.Network = collectWindowsNetwork(pciByInstance)
 
 	if data, err := json.MarshalIndent(m.System, "", "  "); err == nil {
 		artifacts.windowsRawSnapshots["raw/windows/system.json"] = data
@@ -210,19 +212,23 @@ func readWindowsMemoryBytes() uint64 {
 	return ms.TotalPhys
 }
 
-func collectWindowsNetwork() ([]NICInfo, *NetworkContext) {
+func collectWindowsNetwork(pciByInstance map[string]windowsPCILink) ([]NICInfo, *NetworkContext) {
 	flags := uint32(windows.GAA_FLAG_INCLUDE_PREFIX | windows.GAA_FLAG_INCLUDE_GATEWAYS)
 	var size uint32 = 32768
 	var buf []byte
-	for i := 0; i < 3; i++ {
+	var lastErr error
+	for i := 0; i < 4; i++ {
 		buf = make([]byte, size)
-		err := windows.GetAdaptersAddresses(windows.AF_UNSPEC, flags, 0, (*windows.IpAdapterAddresses)(unsafe.Pointer(&buf[0])), &size)
-		if err == nil {
+		lastErr = windows.GetAdaptersAddresses(windows.AF_UNSPEC, flags, 0, (*windows.IpAdapterAddresses)(unsafe.Pointer(&buf[0])), &size)
+		if lastErr == nil {
 			break
 		}
-		if err != windows.ERROR_BUFFER_OVERFLOW {
+		if lastErr != windows.ERROR_BUFFER_OVERFLOW {
 			return nil, nil
 		}
+	}
+	if lastErr != nil || len(buf) == 0 {
+		return nil, nil
 	}
 
 	var nics []NICInfo
@@ -233,9 +239,10 @@ func collectWindowsNetwork() ([]NICInfo, *NetworkContext) {
 		if aa.IfType == windows.IF_TYPE_SOFTWARE_LOOPBACK {
 			continue
 		}
+		adapterGUID := windows.BytePtrToString(aa.AdapterName)
 		name := windows.UTF16PtrToString(aa.FriendlyName)
 		if name == "" {
-			name = windows.BytePtrToString(aa.AdapterName)
+			name = adapterGUID
 		}
 
 		var mac string
@@ -244,8 +251,10 @@ func collectWindowsNetwork() ([]NICInfo, *NetworkContext) {
 		}
 
 		operState := "down"
+		carrier := "0"
 		if aa.OperStatus == windows.IfOperStatusUp {
 			operState = "up"
+			carrier = "1"
 		}
 
 		linkType := "ethernet"
@@ -260,19 +269,38 @@ func collectWindowsNetwork() ([]NICInfo, *NetworkContext) {
 		descLow := strings.ToLower(windows.UTF16PtrToString(aa.Description))
 		if strings.Contains(descLow, "virtual") || strings.Contains(descLow, "loopback") ||
 			strings.Contains(descLow, "tap-") || strings.Contains(descLow, "wireguard") ||
-			strings.Contains(descLow, "hyper-v") && strings.Contains(descLow, "switch") {
+			(strings.Contains(descLow, "hyper-v") && strings.Contains(descLow, "switch")) {
 			linkType = "virtual"
 			isVirtual = true
+		}
+
+		speedMbps := 0
+		if aa.TransmitLinkSpeed != math.MaxUint64 && aa.TransmitLinkSpeed > 0 {
+			mbps := aa.TransmitLinkSpeed / 1_000_000
+			if mbps <= math.MaxInt {
+				speedMbps = int(mbps)
+			}
+		}
+
+		var pciAddr, driver string
+		if pnpID := readWindowsAdapterPnpInstanceID(adapterGUID); pnpID != "" {
+			if link, ok := pciByInstance[strings.ToUpper(pnpID)]; ok {
+				pciAddr = link.Slot
+				driver = link.Driver
+			}
 		}
 
 		nic := NICInfo{
 			Name:      name,
 			MAC:       mac,
 			OperState: operState,
+			Carrier:   carrier,
 			MTU:       int(aa.Mtu),
 			IsVirtual: isVirtual,
 			LinkType:  linkType,
-			SpeedMbps: int(aa.TransmitLinkSpeed / 1_000_000),
+			SpeedMbps: speedMbps,
+			Driver:    driver,
+			PCIAddr:   pciAddr,
 		}
 
 		for ua := aa.FirstUnicastAddress; ua != nil; ua = ua.Next {
@@ -308,6 +336,23 @@ func collectWindowsNetwork() ([]NICInfo, *NetworkContext) {
 		return nics, nil
 	}
 	return nics, nc
+}
+
+func readWindowsAdapterPnpInstanceID(adapterGUID string) string {
+	if adapterGUID == "" {
+		return ""
+	}
+	subkey := `SYSTEM\CurrentControlSet\Control\Network\{4D36E972-E325-11CE-BFC1-08002BE10318}\` + adapterGUID + `\Connection`
+	k, err := registry.OpenKey(registry.LOCAL_MACHINE, subkey, registry.QUERY_VALUE)
+	if err != nil {
+		return ""
+	}
+	defer k.Close()
+	v, _, err := k.GetStringValue("PnpInstanceID")
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(v)
 }
 
 func sockaddrToIP(sa *syscall.RawSockaddrAny) net.IP {

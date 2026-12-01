@@ -34,6 +34,23 @@ jobs:
             go test -v -race ./...
           fi
 
+      - name: Live local discovery smoke test
+        shell: bash
+        run: |
+          ext=""
+          if [ "${{ runner.os }}" = "Windows" ]; then
+            ext=".exe"
+          fi
+          CGO_ENABLED=0 go build -o "smoke-bin${ext}" .
+          rm -rf smoke-out
+          DISCOVERY_MODE=local DISCOVERY_OUTPUT=./smoke-out "./smoke-bin${ext}"
+          ls -la smoke-out
+          test -s smoke-out/*-manifest.json
+          test -s smoke-out/*-bundle.tar.gz
+          test -s smoke-out/*-bundle.tar.gz.sha256
+          grep -q '"schema_version": "3.0"' smoke-out/*-manifest.json
+          rm -rf smoke-out "smoke-bin${ext}"
+
   cross-build:
     name: Cross-Vet & Build
     runs-on: ubuntu-latest

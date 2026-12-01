@@ -812,6 +812,7 @@ func collectNVMeCtrls() []NVMeCtrl {
 			Address:     readTrim(filepath.Join(base, "address")),
 			State:       readTrim(filepath.Join(base, "state")),
 			SubsysNQN:   readTrim(filepath.Join(base, "subsysnqn")),
+			SMART:       probeLinuxNVMeSMART(filepath.Join("/dev", e.Name())),
 		})
 	}
 	return ctrls
@@ -866,6 +867,13 @@ func collectLinuxNICs() []NICInfo {
 		}
 		if drv, err := os.Readlink(filepath.Join(base, "device/driver")); err == nil {
 			nic.Driver = filepath.Base(drv)
+		}
+		if etDrv, etVer, etFW := queryEthtoolDrvInfo(iface.Name); etDrv != "" || etVer != "" || etFW != "" {
+			if nic.Driver == "" && etDrv != "" {
+				nic.Driver = etDrv
+			}
+			nic.DriverVersion = etVer
+			nic.FirmwareVersion = etFW
 		}
 		if dev, err := os.Readlink(filepath.Join(base, "device")); err == nil {
 			nic.PCIAddr = filepath.Base(dev)

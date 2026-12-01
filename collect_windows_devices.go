@@ -19,6 +19,7 @@ var (
 	procSetupDiGetClassDevsW             = modSetupAPI.NewProc("SetupDiGetClassDevsW")
 	procSetupDiEnumDeviceInfo            = modSetupAPI.NewProc("SetupDiEnumDeviceInfo")
 	procSetupDiGetDeviceRegistryPropW    = modSetupAPI.NewProc("SetupDiGetDeviceRegistryPropertyW")
+	procSetupDiGetDeviceInstanceIdW      = modSetupAPI.NewProc("SetupDiGetDeviceInstanceIdW")
 	procSetupDiDestroyDeviceInfoList     = modSetupAPI.NewProc("SetupDiDestroyDeviceInfoList")
 	procGetLogicalDriveStringsW          = modKernel32.NewProc("GetLogicalDriveStringsW")
 	procGetVolumeInformationW            = modKernel32.NewProc("GetVolumeInformationW")
@@ -106,19 +107,25 @@ var (
 	_ [32]byte = [unsafe.Sizeof(volumeDiskExtents{})]byte{}
 )
 
-func collectWindowsPCIDevices() ([]PCIDevice, []GPUInfo) {
+type windowsPCILink struct {
+	Slot   string
+	Driver string
+}
+
+func collectWindowsPCIDevices() ([]PCIDevice, []GPUInfo, map[string]windowsPCILink) {
 	enumPtr, err := windows.UTF16PtrFromString("PCI")
 	if err != nil {
-		return nil, nil
+		return nil, nil, nil
 	}
 	hDevInfo, _, _ := procSetupDiGetClassDevsW.Call(0, uintptr(unsafe.Pointer(enumPtr)), 0, digcfPresent|digcfAllClasses)
 	if hDevInfo == 0 || hDevInfo == uintptr(windows.InvalidHandle) {
-		return nil, nil
+		return nil, nil, nil
 	}
 	defer procSetupDiDestroyDeviceInfoList.Call(hDevInfo)
 
 	var devs []PCIDevice
 	var gpus []GPUInfo
+	pciByInstance := make(map[string]windowsPCILink)
 
 	for idx := uint32(0); ; idx++ {
 		var devData spDevinfoData
@@ -147,6 +154,13 @@ func collectWindowsPCIDevices() ([]PCIDevice, []GPUInfo) {
 		}
 		driver := getSetupAPIString(hDevInfo, &devData, spdrpService)
 
+		if instID := getSetupAPIDeviceInstanceID(hDevInfo, &devData); instID != "" {
+			pciByInstance[strings.ToUpper(instID)] = windowsPCILink{
+				Slot:   slot,
+				Driver: driver,
+			}
+		}
+
 		pciDev := PCIDevice{
 			Slot:           slot,
 			Name:           name,
@@ -168,7 +182,20 @@ func collectWindowsPCIDevices() ([]PCIDevice, []GPUInfo) {
 			})
 		}
 	}
-	return devs, gpus
+	return devs, gpus, pciByInstance
+}
+
+func getSetupAPIDeviceInstanceID(hDevInfo uintptr, devData *spDevinfoData) string {
+	var buf [512]uint16
+	var reqSize uint32
+	ok, _, _ := procSetupDiGetDeviceInstanceIdW.Call(
+		hDevInfo, uintptr(unsafe.Pointer(devData)),
+		uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf)), uintptr(unsafe.Pointer(&reqSize)),
+	)
+	if ok == 0 {
+		return ""
+	}
+	return strings.TrimSpace(windows.UTF16ToString(buf[:]))
 }
 
 func collectWindowsUSBDevices() []USBDevice {
@@ -346,9 +373,13 @@ func collectWindowsBlockDevices(_ []MountInfo) []BlockDevice {
 		if err != nil {
 			continue
 		}
-		h, err := windows.CreateFile(pathPtr, 0, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE, nil, windows.OPEN_EXISTING, 0, 0)
+		// Open with GENERIC_READ first (required by IOCTL_DISK_GET_LENGTH_INFO); fall back to 0 when unprivileged.
+		h, err := windows.CreateFile(pathPtr, windows.GENERIC_READ, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE, nil, windows.OPEN_EXISTING, 0, 0)
 		if err != nil {
-			continue
+			h, err = windows.CreateFile(pathPtr, 0, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE, nil, windows.OPEN_EXISTING, 0, 0)
+			if err != nil {
+				continue
+			}
 		}
 
 		blk := BlockDevice{

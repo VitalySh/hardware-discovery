@@ -2,7 +2,7 @@
 # Builds a tiny live ISO embedding hardware-discovery for linux/amd64 (hybrid BIOS + UEFI)
 # or linux/arm64 (UEFI). Expects a prebuilt static binary (via `make iso`, `make iso-arm64`, or CI).
 
-FROM --platform=$TARGETPLATFORM alpine:3.24.4 AS iso-builder
+FROM alpine:3.24.4 AS iso-builder
 
 ARG TARGETARCH
 ARG BINARY=dist/hardware-discovery-linux-${TARGETARCH}
@@ -92,9 +92,21 @@ RUN if [ "${TARGETARCH}" = "arm64" ]; then \
         cp /tmp/grub-amd64.cfg /iso/boot/grub/grub.cfg; \
     fi
 
-# Build bootable ISO (hybrid BIOS+UEFI on amd64, UEFI on arm64).
+# Optional: sign kernel with a custom MOK/DB key if Docker build secrets sign_key and sign_cert are provided.
+RUN --mount=type=secret,id=sign_key,required=false \
+    --mount=type=secret,id=sign_cert,required=false \
+    if [ -f /run/secrets/sign_key ] && [ -f /run/secrets/sign_cert ]; then \
+        apk add --no-cache sbsigntool && \
+        sbsign --key /run/secrets/sign_key --cert /run/secrets/sign_cert \
+            --output /iso/boot/vmlinuz.signed /iso/boot/vmlinuz && \
+        mv /iso/boot/vmlinuz.signed /iso/boot/vmlinuz; \
+    fi
+
+# Build bootable ISO (hybrid BIOS+UEFI on amd64, UEFI on arm64) and export direct PXE/iPXE netboot artifacts.
 RUN mkdir -p /out && \
-    grub-mkrescue -o "/out/${ISO_NAME}" /iso
+    grub-mkrescue -o "/out/${ISO_NAME}" /iso && \
+    cp /iso/boot/vmlinuz "/out/hardware-discovery-vmlinuz-linux-${TARGETARCH}" && \
+    cp /iso/boot/initramfs.cpio.gz "/out/hardware-discovery-initramfs-linux-${TARGETARCH}.cpio.gz"
 
 FROM scratch AS export
 COPY --from=iso-builder /out/ /

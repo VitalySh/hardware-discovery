@@ -76,35 +76,271 @@
         "l2_cache_bytes": { "type": "integer" },
         "l3_cache_bytes": { "type": "integer" },
         "page_size_bytes": { "type": "integer" },
-        "caches": { "type": "array", "items": { "type": "object" } }
+        "caches": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "level": { "type": "string" },
+              "type": { "type": "string" },
+              "size": { "type": "string" },
+              "ways": { "type": "string" }
+            }
+          }
+        }
       }
     },
     "memory_bytes": { "type": "integer" },
-    "dimms": { "type": "array", "items": { "type": "object" } },
-    "numa_nodes": { "type": "array", "items": { "type": "object" } },
-    "pci_devices": { "type": "array", "items": { "type": "object" } },
-    "gpus": { "type": "array", "items": { "type": "object" } },
-    "usb_devices": { "type": "array", "items": { "type": "object" } },
+    "dimms": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "locator": { "type": "string" },
+          "bank_locator": { "type": "string" },
+          "size_mib": { "type": "integer" },
+          "speed_mts": { "type": "integer" },
+          "configured_mts": { "type": "integer" },
+          "manufacturer": { "type": "string" },
+          "serial": { "type": "string" },
+          "part_number": { "type": "string" }
+        }
+      }
+    },
+    "numa_nodes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "integer" },
+          "cpu_list": { "type": "string" },
+          "distance": { "type": "string" }
+        }
+      }
+    },
+    "pci_devices": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "slot": { "type": "string" },
+          "name": { "type": "string" },
+          "class": { "type": "string" },
+          "class_name": { "type": "string" },
+          "subclass_name": { "type": "string" },
+          "progif_name": { "type": "string" },
+          "vendor_id": { "type": "string" },
+          "vendor_name": { "type": "string" },
+          "device_id": { "type": "string" },
+          "device_name": { "type": "string" },
+          "subsys_vendor_id": { "type": "string" },
+          "subsys_vendor_name": { "type": "string" },
+          "subsys_device_id": { "type": "string" },
+          "subsys_name": { "type": "string" },
+          "revision": { "type": "string" },
+          "numa_node": { "type": "integer" },
+          "iommu_group": { "type": "string" },
+          "current_link_speed": { "type": "string" },
+          "current_link_width": { "type": "string" },
+          "max_link_speed": { "type": "string" },
+          "max_link_width": { "type": "string" },
+          "sriov_totalvfs": { "type": "integer" },
+          "sriov_numvfs": { "type": "integer" },
+          "driver": { "type": "string" },
+          "linux_modalias": { "type": "string" },
+          "windows_hwids": { "type": "array", "items": { "type": "string" } }
+        }
+      }
+    },
+    "gpus": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": { "type": "string" },
+          "vendor": { "type": "string" },
+          "model": { "type": "string" },
+          "pci_addr": { "type": "string" },
+          "core_count": { "type": "integer" },
+          "connectors": { "type": "array", "items": { "type": "string" } }
+        }
+      }
+    },
+    "usb_devices": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "bus_path": { "type": "string" },
+          "vendor_id": { "type": "string" },
+          "vendor_name": { "type": "string" },
+          "product_id": { "type": "string" },
+          "product_name": { "type": "string" },
+          "device_class": { "type": "string" },
+          "speed_mbps": { "type": "string" },
+          "manufacturer": { "type": "string" },
+          "product": { "type": "string" },
+          "serial": { "type": "string" },
+          "windows_hwids": { "type": "array", "items": { "type": "string" } }
+        }
+      }
+    },
     "block_devices": {
       "type": "array",
       "items": {
         "type": "object",
+        "additionalProperties": false,
         "properties": {
+          "name": { "type": "string" },
+          "path": { "type": "string" },
+          "by_id_paths": { "type": "array", "items": { "type": "string" } },
+          "by_path_paths": { "type": "array", "items": { "type": "string" } },
           "media_type": { "type": "string", "enum": ["nvme", "ssd", "hdd", "virtual", "unknown"] },
           "transport": { "type": "string", "enum": ["nvme", "sata", "sas", "usb", "virtio", "xen", "fc", "iscsi", "mmc", "virtual", "unknown"] },
-          "partition_table": { "type": "string", "enum": ["gpt", "mbr", "none", "unknown"] }
+          "pci_addr": { "type": "string" },
+          "hctl": { "type": "string" },
+          "nvme_nsid": { "type": "string" },
+          "size_bytes": { "type": "integer" },
+          "rotational": { "type": "boolean" },
+          "removable": { "type": "boolean" },
+          "read_only": { "type": "boolean" },
+          "is_boot_device": { "type": "boolean" },
+          "is_virtual": { "type": "boolean" },
+          "multipath_group": { "type": "string" },
+          "logical_sector_size": { "type": "integer" },
+          "physical_sector_size": { "type": "integer" },
+          "optimal_io_size": { "type": "integer" },
+          "discard_max_bytes": { "type": "integer" },
+          "queue_depth": { "type": "integer" },
+          "write_cache": { "type": "string" },
+          "scheduler": { "type": "string" },
+          "zoned": { "type": "string" },
+          "vendor": { "type": "string" },
+          "model": { "type": "string" },
+          "rev": { "type": "string" },
+          "serial": { "type": "string" },
+          "wwid": { "type": "string" },
+          "eui64": { "type": "string" },
+          "nguid": { "type": "string" },
+          "partition_table": { "type": "string", "enum": ["gpt", "mbr", "none", "unknown"] },
+          "disk_guid": { "type": "string" },
+          "filesystem": { "type": "string" },
+          "is_empty": { "type": "boolean" },
+          "slaves": { "type": "array", "items": { "type": "string" } },
+          "holders": { "type": "array", "items": { "type": "string" } },
+          "partitions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "name": { "type": "string" },
+                "path": { "type": "string" },
+                "number": { "type": "integer" },
+                "start_bytes": { "type": "integer" },
+                "size_bytes": { "type": "integer" },
+                "type_guid": { "type": "string" },
+                "type_code": { "type": "string" },
+                "type_name": { "type": "string" },
+                "part_uuid": { "type": "string" },
+                "part_label": { "type": "string" },
+                "bootable": { "type": "boolean" },
+                "filesystem": { "type": "string" },
+                "mount_point": { "type": "string" },
+                "holders": { "type": "array", "items": { "type": "string" } }
+              }
+            }
+          }
         }
       }
     },
-    "mounts": { "type": "array", "items": { "type": "object" } },
-    "nvme_controllers": { "type": "array", "items": { "type": "object" } },
-    "fc_hosts": { "type": "array", "items": { "type": "object" } },
+    "mounts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "device": { "type": "string" },
+          "mount_point": { "type": "string" },
+          "fs_type": { "type": "string" },
+          "total_bytes": { "type": "integer" },
+          "free_bytes": { "type": "integer" },
+          "avail_bytes": { "type": "integer" }
+        }
+      }
+    },
+    "nvme_controllers": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": { "type": "string" },
+          "model": { "type": "string" },
+          "serial": { "type": "string" },
+          "firmware_rev": { "type": "string" },
+          "transport": { "type": "string" },
+          "address": { "type": "string" },
+          "state": { "type": "string" },
+          "subsys_nqn": { "type": "string" },
+          "smart": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "critical_warning": { "type": "integer" },
+              "temp_celsius": { "type": "integer" },
+              "avail_spare_pct": { "type": "integer" },
+              "percent_used": { "type": "integer" },
+              "power_cycles": { "type": "integer" },
+              "power_on_hours": { "type": "integer" },
+              "unsafe_shutdowns": { "type": "integer" },
+              "media_errors": { "type": "integer" }
+            }
+          }
+        }
+      }
+    },
+    "fc_hosts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": { "type": "string" },
+          "port_name": { "type": "string" },
+          "node_name": { "type": "string" },
+          "speed": { "type": "string" },
+          "port_state": { "type": "string" }
+        }
+      }
+    },
     "nics": {
       "type": "array",
       "items": {
         "type": "object",
+        "additionalProperties": false,
         "properties": {
-          "link_type": { "type": "string", "enum": ["ethernet", "wifi", "infiniband", "bridge", "bond", "vlan", "virtual", "unknown"] }
+          "name": { "type": "string" },
+          "mac": { "type": "string" },
+          "oper_state": { "type": "string" },
+          "carrier": { "type": "string" },
+          "mtu": { "type": "integer" },
+          "flags": { "type": "string" },
+          "is_virtual": { "type": "boolean" },
+          "link_type": { "type": "string", "enum": ["ethernet", "wifi", "infiniband", "bridge", "bond", "vlan", "virtual", "unknown"] },
+          "speed_mbps": { "type": "integer" },
+          "duplex": { "type": "string" },
+          "driver": { "type": "string" },
+          "driver_version": { "type": "string" },
+          "firmware_version": { "type": "string" },
+          "pci_addr": { "type": "string" },
+          "addrs": { "type": "array", "items": { "type": "string" } }
         }
       }
     },
@@ -115,17 +351,217 @@
         "boot_interface": { "type": "string" },
         "default_gateway": { "type": "string" },
         "dns_servers": { "type": "array", "items": { "type": "string" } },
-        "bonds": { "type": "array", "items": { "type": "object" } },
-        "vlans": { "type": "array", "items": { "type": "object" } }
+        "bonds": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "name": { "type": "string" },
+              "mode": { "type": "string" },
+              "slaves": { "type": "array", "items": { "type": "string" } }
+            }
+          }
+        },
+        "vlans": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "name": { "type": "string" },
+              "parent": { "type": "string" },
+              "id": { "type": "integer" }
+            }
+          }
+        }
       }
     },
-    "rdma_devices": { "type": "array", "items": { "type": "object" } },
-    "ipmi_devices": { "type": "array", "items": { "type": "object" } },
-    "power_supplies": { "type": "array", "items": { "type": "object" } },
-    "thermal_zones": { "type": "array", "items": { "type": "object" } },
-    "sensors": { "type": "array", "items": { "type": "object" } },
-    "smbios": { "type": "object" },
-    "os_targets": { "type": "object" },
+    "rdma_devices": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": { "type": "string" },
+          "hca_type": { "type": "string" },
+          "fw_ver": { "type": "string" },
+          "node_guid": { "type": "string" },
+          "node_desc": { "type": "string" }
+        }
+      }
+    },
+    "ipmi_devices": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": { "type": "string" },
+          "manufacturer_id": { "type": "string" },
+          "product_id": { "type": "string" },
+          "firmware_rev": { "type": "string" },
+          "ipmi_version": { "type": "string" },
+          "guid": { "type": "string" },
+          "lan_channel": { "type": "integer" },
+          "lan_address": { "type": "string" },
+          "lan_netmask": { "type": "string" },
+          "lan_gateway": { "type": "string" },
+          "lan_mac": { "type": "string" },
+          "redfish_available": { "type": "boolean" }
+        }
+      }
+    },
+    "power_supplies": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": { "type": "string" },
+          "type": { "type": "string" },
+          "status": { "type": "string" },
+          "attributes": { "type": "object" }
+        }
+      }
+    },
+    "thermal_zones": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": { "type": "string" },
+          "type": { "type": "string" },
+          "temp_millicelsius": { "type": "string" }
+        }
+      }
+    },
+    "sensors": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "chip": { "type": "string" },
+          "readings": { "type": "object" }
+        }
+      }
+    },
+    "smbios": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "processors": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "socket": { "type": "string" },
+              "manufacturer": { "type": "string" },
+              "version": { "type": "string" },
+              "max_mhz": { "type": "integer" },
+              "current_mhz": { "type": "integer" },
+              "core_count": { "type": "integer" },
+              "thread_count": { "type": "integer" },
+              "serial": { "type": "string" },
+              "part_number": { "type": "string" }
+            }
+          }
+        },
+        "slots": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "designation": { "type": "string" },
+              "type": { "type": "integer" },
+              "data_width": { "type": "integer" },
+              "usage": { "type": "integer" }
+            }
+          }
+        },
+        "power_supplies": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "location": { "type": "string" },
+              "device_name": { "type": "string" },
+              "manufacturer": { "type": "string" },
+              "serial": { "type": "string" },
+              "model_part": { "type": "string" },
+              "max_watts": { "type": "integer" }
+            }
+          }
+        },
+        "management_controllers": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "interface_type": { "type": "integer" },
+              "interface_name": { "type": "string" },
+              "redfish": { "type": "boolean" }
+            }
+          }
+        }
+      }
+    },
+    "os_targets": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "linux": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "arch": { "type": "string" },
+            "boot_mode": { "type": "string" },
+            "partition_table": { "type": "string" },
+            "active_modules": { "type": "array", "items": { "type": "string" } },
+            "storage_controllers": { "type": "array", "items": { "type": "object" } },
+            "network_controllers": { "type": "array", "items": { "type": "object" } },
+            "gpu_controllers": { "type": "array", "items": { "type": "object" } },
+            "other_controllers": { "type": "array", "items": { "type": "object" } },
+            "boot_disk_candidates": { "type": "array", "items": { "type": "object" } }
+          }
+        },
+        "darwin": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "apple_hardware": { "type": "boolean" },
+            "apple_silicon": { "type": "boolean" },
+            "arch": { "type": "string" },
+            "model_identifier": { "type": "string" },
+            "board_id": { "type": "string" },
+            "current_os_version": { "type": "string" },
+            "boot_disk_candidates": { "type": "array", "items": { "type": "object" } },
+            "compatibility_notes": { "type": "array", "items": { "type": "string" } }
+          }
+        },
+        "windows": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "arch": { "type": "string" },
+            "boot_mode": { "type": "string" },
+            "partition_style": { "type": "string" },
+            "storage_drivers": { "type": "array", "items": { "type": "object" } },
+            "network_drivers": { "type": "array", "items": { "type": "object" } },
+            "gpu_drivers": { "type": "array", "items": { "type": "object" } },
+            "other_drivers": { "type": "array", "items": { "type": "object" } },
+            "usb_drivers": { "type": "array", "items": { "type": "object" } },
+            "boot_disk_candidates": { "type": "array", "items": { "type": "object" } }
+          }
+        }
+      }
+    },
     "warnings": { "type": "array", "items": { "type": "string" } }
   }
 }
