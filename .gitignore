@@ -1,0 +1,15 @@
+# OS / IDE files
+.DS_Store
+.idea/
+*.iml
+
+# Build outputs
+/bin/
+/dist/
+hardware-discovery
+hardware-discovery.exe
+
+# Test & coverage
+*.test
+*.out
+coverage.html

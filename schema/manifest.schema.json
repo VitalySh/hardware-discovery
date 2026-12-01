@@ -1,0 +1,131 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://hardware-discovery.local/schema/v3.0/manifest.schema.json",
+  "title": "Hardware Discovery Canonical Manifest",
+  "type": "object",
+  "required": ["schema_version", "collected_at", "os", "arch", "hostname", "kernel", "system", "cpu", "memory_bytes"],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": { "type": "string", "const": "3.0" },
+    "collected_at": { "type": "string", "format": "date-time" },
+    "privilege_level": { "type": "string", "enum": ["elevated", "unprivileged"] },
+    "os": { "type": "string" },
+    "arch": { "type": "string" },
+    "hostname": { "type": "string" },
+    "kernel": { "type": "string" },
+    "system": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "uuid": { "type": "string" },
+        "serial": { "type": "string" },
+        "vendor": { "type": "string" },
+        "product": { "type": "string" },
+        "board_vendor": { "type": "string" },
+        "board_name": { "type": "string" },
+        "board_serial": { "type": "string" },
+        "chassis_type": { "type": "string" },
+        "bios_version": { "type": "string" },
+        "bios_date": { "type": "string" },
+        "os_version": { "type": "string" },
+        "boot_mode": { "type": "string", "enum": ["uefi", "bios"] },
+        "uefi": { "type": "boolean" },
+        "uefi_bits": { "type": "string" },
+        "secure_boot": { "type": "boolean" },
+        "setup_mode": { "type": "boolean" },
+        "tpm_version": { "type": "string" },
+        "is_vm": { "type": "boolean" },
+        "hypervisor": { "type": "string" },
+        "serial_console": { "type": "string" },
+        "apple_silicon": { "type": "boolean" }
+      }
+    },
+    "capabilities": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "arch": { "type": "string" },
+        "isa_level": { "type": "string" },
+        "boot_mode": { "type": "string", "enum": ["uefi", "bios"] },
+        "uefi": { "type": "boolean" },
+        "secure_boot": { "type": "boolean" },
+        "setup_mode": { "type": "boolean" },
+        "tpm_version": { "type": "string" },
+        "virt_host": { "type": "array", "items": { "type": "string" } },
+        "is_vm": { "type": "boolean" },
+        "hypervisor": { "type": "string" },
+        "apple_silicon": { "type": "boolean" }
+      }
+    },
+    "cpu": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "arch": { "type": "string" },
+        "isa_level": { "type": "string" },
+        "logical_cores": { "type": "integer" },
+        "physical_cores": { "type": "integer" },
+        "physical_sockets": { "type": "integer" },
+        "model": { "type": "string" },
+        "vendor_id": { "type": "string" },
+        "microcode": { "type": "string" },
+        "flags": { "type": "array", "items": { "type": "string" } },
+        "smt_active": { "type": "string" },
+        "l1i_cache_bytes": { "type": "integer" },
+        "l1d_cache_bytes": { "type": "integer" },
+        "l2_cache_bytes": { "type": "integer" },
+        "l3_cache_bytes": { "type": "integer" },
+        "page_size_bytes": { "type": "integer" },
+        "caches": { "type": "array", "items": { "type": "object" } }
+      }
+    },
+    "memory_bytes": { "type": "integer" },
+    "dimms": { "type": "array", "items": { "type": "object" } },
+    "numa_nodes": { "type": "array", "items": { "type": "object" } },
+    "pci_devices": { "type": "array", "items": { "type": "object" } },
+    "gpus": { "type": "array", "items": { "type": "object" } },
+    "usb_devices": { "type": "array", "items": { "type": "object" } },
+    "block_devices": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "media_type": { "type": "string", "enum": ["nvme", "ssd", "hdd", "virtual", "unknown"] },
+          "transport": { "type": "string", "enum": ["nvme", "sata", "sas", "usb", "virtio", "xen", "fc", "iscsi", "mmc", "virtual", "unknown"] },
+          "partition_table": { "type": "string", "enum": ["gpt", "mbr", "none", "unknown"] }
+        }
+      }
+    },
+    "mounts": { "type": "array", "items": { "type": "object" } },
+    "nvme_controllers": { "type": "array", "items": { "type": "object" } },
+    "fc_hosts": { "type": "array", "items": { "type": "object" } },
+    "nics": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "link_type": { "type": "string", "enum": ["ethernet", "wifi", "infiniband", "bridge", "bond", "vlan", "virtual", "unknown"] }
+        }
+      }
+    },
+    "network": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "boot_interface": { "type": "string" },
+        "default_gateway": { "type": "string" },
+        "dns_servers": { "type": "array", "items": { "type": "string" } },
+        "bonds": { "type": "array", "items": { "type": "object" } },
+        "vlans": { "type": "array", "items": { "type": "object" } }
+      }
+    },
+    "rdma_devices": { "type": "array", "items": { "type": "object" } },
+    "ipmi_devices": { "type": "array", "items": { "type": "object" } },
+    "power_supplies": { "type": "array", "items": { "type": "object" } },
+    "thermal_zones": { "type": "array", "items": { "type": "object" } },
+    "sensors": { "type": "array", "items": { "type": "object" } },
+    "smbios": { "type": "object" },
+    "os_targets": { "type": "object" },
+    "warnings": { "type": "array", "items": { "type": "string" } }
+  }
+}
