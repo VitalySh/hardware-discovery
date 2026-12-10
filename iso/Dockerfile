@@ -1,28 +1,39 @@
 # syntax=docker/dockerfile:1
 # Builds a tiny live ISO embedding hardware-discovery for linux/amd64 (hybrid BIOS + UEFI)
-# or linux/arm64 (UEFI). Expects a prebuilt static binary (via `make iso`, `make iso-arm64`, or CI).
+# or linux/arm64 (UEFI) with a Microsoft-signed UEFI Secure Boot chain (shim-signed +
+# signed GRUB + signed Debian kernel & modules).
+# Expects a prebuilt static binary (via `make iso`, `make iso-arm64`, or CI).
 
-FROM alpine:3.24.4 AS iso-builder
+FROM debian:trixie-slim AS iso-builder
 
 ARG TARGETARCH
 ARG BINARY=dist/hardware-discovery-linux-${TARGETARCH}
 ARG ISO_NAME=hardware-discovery-linux-${TARGETARCH}.iso
 
-RUN apk add --no-cache \
+ENV DEBIAN_FRONTEND=noninteractive
+
+RUN apt-get update && \
+    if [ "${TARGETARCH}" = "arm64" ]; then \
+        ARCH_PKGS="linux-image-arm64 grub-efi-arm64-signed"; \
+    else \
+        ARCH_PKGS="linux-image-amd64 grub-efi-amd64-signed grub-pc-bin"; \
+    fi && \
+    apt-get install -y --no-install-recommends \
         busybox-static \
         ca-certificates \
         cpio \
+        dosfstools \
+        grub-common \
         gzip \
         kmod \
         mtools \
-        xorriso && \
-    GRUB_EXTRA=""; \
-    if [ "${TARGETARCH}" = "amd64" ]; then GRUB_EXTRA="grub-bios"; fi; \
-    apk add --no-cache --no-scripts \
-        linux-lts \
-        grub \
-        grub-efi \
-        ${GRUB_EXTRA}
+        sbsigntool \
+        shim-signed \
+        xorriso \
+        xz-utils \
+        zstd \
+        ${ARCH_PKGS} && \
+    rm -rf /var/lib/apt/lists/*
 
 # Assemble minimal RAM-only initramfs rootfs.
 RUN mkdir -p /rootfs/bin /rootfs/sbin /rootfs/usr/bin /rootfs/usr/sbin \
@@ -30,7 +41,7 @@ RUN mkdir -p /rootfs/bin /rootfs/sbin /rootfs/usr/bin /rootfs/usr/sbin \
              /rootfs/proc /rootfs/sys /rootfs/dev /rootfs/run /rootfs/tmp
 
 # Install static busybox and create symlinks for all built-in applets.
-RUN cp /bin/busybox.static /rootfs/bin/busybox && \
+RUN cp /bin/busybox /rootfs/bin/busybox && \
     chmod 0755 /rootfs/bin/busybox && \
     /rootfs/bin/busybox --list | while read -r cmd; do \
         [ "$cmd" = "busybox" ] && continue; \
@@ -41,6 +52,7 @@ RUN cp /bin/busybox.static /rootfs/bin/busybox && \
 RUN cp /etc/ssl/certs/ca-certificates.crt /rootfs/etc/ssl/certs/ca-certificates.crt
 
 # Copy hardware-discovery-relevant kernel modules + all transitive dependencies from modules.dep.
+# Decompress .ko.xz/.ko.zst so busybox modprobe can load them while preserving appended kernel signatures.
 RUN KVER=$(ls /lib/modules | head -n 1) && \
     depmod "${KVER}" && \
     mkdir -p "/rootfs/lib/modules/${KVER}/kernel/drivers/net" && \
@@ -71,6 +83,8 @@ RUN KVER=$(ls /lib/modules | head -n 1) && \
                 cp -a "$dep" "/rootfs/lib/modules/${KVER}/${dep}"; \
             fi; \
         done && \
+    find "/rootfs/lib/modules/${KVER}" -name '*.ko.xz' -exec xz -d {} + && \
+    find "/rootfs/lib/modules/${KVER}" -name '*.ko.zst' -exec zstd -d --rm {} + && \
     depmod -b /rootfs "${KVER}"
 
 # Embed hardware-discovery static binary and init scripts.
@@ -79,10 +93,26 @@ COPY iso/init /rootfs/init
 COPY iso/udhcpc.script /rootfs/etc/udhcpc/default.script
 RUN chmod 0755 /rootfs/usr/bin/hardware-discovery /rootfs/init /rootfs/etc/udhcpc/default.script
 
-# Pack initramfs.
-RUN mkdir -p /iso/boot/grub && \
-    cp /boot/vmlinuz-lts /iso/boot/vmlinuz && \
-    (cd /rootfs && find . -print0 | cpio --null -ov --format=newc 2>/dev/null | gzip -9 > /iso/boot/initramfs.cpio.gz)
+# Pack initramfs and stage signed kernel + signed UEFI shim/GRUB binaries.
+# Note: Debian's signed CD GRUB (gcdx64.efi.signed / gcdaa64.efi.signed) locates the ISO root
+# by searching for /.disk/info and then loads /boot/grub/grub.cfg.
+RUN mkdir -p /iso/boot/grub /iso/.disk /iso/EFI/BOOT && \
+    echo "hardware-discovery live ISO (${TARGETARCH})" > /iso/.disk/info && \
+    cp /boot/vmlinuz-* /iso/boot/vmlinuz && \
+    (cd /rootfs && find . -print0 | cpio --null -ov --format=newc 2>/dev/null | gzip -9 > /iso/boot/initramfs.cpio.gz) && \
+    if [ "${TARGETARCH}" = "arm64" ]; then \
+        cp /usr/lib/shim/shimaa64.efi.signed /iso/EFI/BOOT/BOOTAA64.EFI && \
+        cp /usr/lib/grub/arm64-efi-signed/gcdaa64.efi.signed /iso/EFI/BOOT/grubaa64.efi && \
+        if [ -f /usr/lib/shim/mmaa64.efi.signed ]; then \
+            cp /usr/lib/shim/mmaa64.efi.signed /iso/EFI/BOOT/mmaa64.efi; \
+        fi; \
+    else \
+        cp /usr/lib/shim/shimx64.efi.signed /iso/EFI/BOOT/BOOTX64.EFI && \
+        cp /usr/lib/grub/x86_64-efi-signed/gcdx64.efi.signed /iso/EFI/BOOT/grubx64.efi && \
+        if [ -f /usr/lib/shim/mmx64.efi.signed ]; then \
+            cp /usr/lib/shim/mmx64.efi.signed /iso/EFI/BOOT/mmx64.efi; \
+        fi; \
+    fi
 
 COPY iso/grub.cfg /tmp/grub-amd64.cfg
 COPY iso/grub-arm64.cfg /tmp/grub-arm64.cfg
@@ -92,19 +122,52 @@ RUN if [ "${TARGETARCH}" = "arm64" ]; then \
         cp /tmp/grub-amd64.cfg /iso/boot/grub/grub.cfg; \
     fi
 
-# Optional: sign kernel with a custom MOK/DB key if Docker build secrets sign_key and sign_cert are provided.
+# Optional: additionally sign kernel and EFI binaries with a custom MOK/DB key if Docker build secrets
+# sign_key and sign_cert are provided (for hosts that removed Microsoft UEFI CA keys).
 RUN --mount=type=secret,id=sign_key,required=false \
     --mount=type=secret,id=sign_cert,required=false \
     if [ -f /run/secrets/sign_key ] && [ -f /run/secrets/sign_cert ]; then \
-        apk add --no-cache sbsigntool && \
-        sbsign --key /run/secrets/sign_key --cert /run/secrets/sign_cert \
-            --output /iso/boot/vmlinuz.signed /iso/boot/vmlinuz && \
-        mv /iso/boot/vmlinuz.signed /iso/boot/vmlinuz; \
+        for efi in /iso/boot/vmlinuz /iso/EFI/BOOT/*.EFI /iso/EFI/BOOT/*.efi; do \
+            [ -f "$efi" ] || continue; \
+            sbsign --key /run/secrets/sign_key --cert /run/secrets/sign_cert \
+                --output "${efi}.signed" "$efi" && \
+            mv "${efi}.signed" "$efi"; \
+        done; \
     fi
 
-# Build bootable ISO (hybrid BIOS+UEFI on amd64, UEFI on arm64) and export direct PXE/iPXE netboot artifacts.
+# Build FAT16 EFI System Partition image, BIOS hybrid image (amd64), bootable ISO,
+# and export direct PXE/iPXE netboot artifacts.
 RUN mkdir -p /out && \
-    grub-mkrescue -o "/out/${ISO_NAME}" /iso && \
+    dd if=/dev/zero of=/iso/boot/grub/efi.img bs=1M count=16 && \
+    mkfs.vfat -F 16 -n "EFIBOOT" /iso/boot/grub/efi.img && \
+    mmd -i /iso/boot/grub/efi.img ::/EFI ::/EFI/BOOT && \
+    mcopy -i /iso/boot/grub/efi.img /iso/EFI/BOOT/* ::/EFI/BOOT/ && \
+    if [ "${TARGETARCH}" = "arm64" ]; then \
+        xorriso -as mkisofs \
+            -r -V "HW_DISCOVERY" \
+            -J -joliet-long \
+            -e boot/grub/efi.img \
+            -no-emul-boot \
+            -append_partition 2 0xef /iso/boot/grub/efi.img \
+            -appended_part_as_gpt \
+            -o "/out/${ISO_NAME}" /iso; \
+    else \
+        grub-mkimage -O i386-pc -o /tmp/core.img -p /boot/grub \
+            biosdisk iso9660 part_msdos part_gpt search search_fs_file normal configfile linux ls echo serial terminfo at_keyboard && \
+        cat /usr/lib/grub/i386-pc/cdboot.img /tmp/core.img > /iso/boot/grub/bios.img && \
+        xorriso -as mkisofs \
+            -r -V "HW_DISCOVERY" \
+            -J -joliet-long \
+            -isohybrid-mbr /usr/lib/grub/i386-pc/boot_hybrid.img \
+            -b boot/grub/bios.img \
+            -no-emul-boot -boot-load-size 4 -boot-info-table \
+            --grub2-boot-info \
+            -eltorito-alt-boot \
+            -e boot/grub/efi.img \
+            -no-emul-boot \
+            -isohybrid-gpt-basdat \
+            -o "/out/${ISO_NAME}" /iso; \
+    fi && \
     cp /iso/boot/vmlinuz "/out/hardware-discovery-vmlinuz-linux-${TARGETARCH}" && \
     cp /iso/boot/initramfs.cpio.gz "/out/hardware-discovery-initramfs-linux-${TARGETARCH}.cpio.gz"
 
